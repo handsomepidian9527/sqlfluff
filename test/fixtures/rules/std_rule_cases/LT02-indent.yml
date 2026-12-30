@@ -3923,8 +3923,9 @@ test_fail_unrendered_block_after_clause:
     union all
     select * from new_events
 
-# If a clause ends with several blocks, then the dedents are taken before the
-# first closing tag. Unrendered blocks after it should still line up with it.
+# If a clause ends with several blocks, then the dedents may be taken before the
+# closing tag of an earlier one. Unrendered blocks after that one should still
+# line up with it.
 test_pass_consecutive_unrendered_blocks:
   pass_str: |
     {% set yes = true %}
@@ -4029,6 +4030,32 @@ test_fail_unrendered_blocks_wrong_indent:
         foo
     {% endset %}
 
+# The indent for the WHERE clause comes between these blocks, so the second one
+# should be indented, even though it follows another block's closing tag.
+test_fail_unrendered_block_after_block_and_indent:
+  fail_str: |
+    select a
+    from t
+    where
+    {% set v %}
+        foo
+    {% endset %}  -- Comment.
+    {% set w %}
+            foo
+        {% endset %}
+        a > 1
+  fix_str: |
+    select a
+    from t
+    where
+    {% set v %}
+        foo
+    {% endset %}  -- Comment.
+        {% set w %}
+            foo
+        {% endset %}
+        a > 1
+
 # Code on the same line as the closing tag isn't part of the WHERE clause.
 test_fail_code_after_unrendered_block:
   fail_str: |
@@ -4075,13 +4102,17 @@ test_fail_unrendered_block_with_comment_on_opening_line:
         group by a
     {% endif %}
 
-# These blocks don't follow another block (the tag before the second one isn't a
-# closing tag), so they shouldn't line up with the previous line.
+# Neither `v` nor `x` directly follows another block (there's code before `v`, and
+# the tag before `x` isn't a closing tag), so they shouldn't line up with the
+# previous line.
 test_fail_unrendered_block_not_after_block:
   fail_str: |
     select a
     from t
     where
+        {% set u %}
+            foo
+        {% endset %}
         a > 1;
         {% set v %}
         foo
@@ -4100,6 +4131,9 @@ test_fail_unrendered_block_not_after_block:
     select a
     from t
     where
+        {% set u %}
+            foo
+        {% endset %}
         a > 1;
     {% set v %}
         foo

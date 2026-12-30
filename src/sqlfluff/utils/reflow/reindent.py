@@ -1422,7 +1422,8 @@ def _deduce_line_current_indent(
 
 def _follows_closing_tag(elements: ReflowSequenceType, idx: int) -> bool:
     """Is a closing template tag the last thing before idx, other than comments?"""
-    for element in reversed(elements[:idx]):
+    for i in range(idx - 1, -1, -1):
+        element = elements[i]
         if isinstance(element, ReflowBlock):
             last = element.segments[-1]
             if last.is_type("placeholder"):
