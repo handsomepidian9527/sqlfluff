@@ -3923,6 +3923,198 @@ test_fail_unrendered_block_after_clause:
     union all
     select * from new_events
 
+# If a clause ends with several blocks, then the dedents are taken before the
+# first closing tag. Unrendered blocks after it should still line up with it.
+test_pass_consecutive_unrendered_blocks:
+  pass_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select
+        a,
+        {% if yes %}
+            b,
+        {% endif %}
+        {% if no %}
+            c,
+        {% endif %}
+    from t
+    where
+        a > 1
+        {% if no %}
+            and b > 1
+        {% endif %}
+        {% if no %}
+            and c > 1
+        {% endif %}
+    group by a
+
+test_pass_unrendered_block_after_single_line_block:
+  pass_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %} and b > 1 {% endif %}
+        -- A comment between the blocks.
+        {% if no %}
+            and c > 1
+        {% endif %}
+    group by a
+
+test_fail_consecutive_unrendered_blocks:
+  fail_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %}
+            and b > 1
+        {% endif %}
+    {% if no %}
+        and c > 1
+    {% endif %}
+    group by a
+  fix_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %}
+            and b > 1
+        {% endif %}
+        {% if no %}
+            and c > 1
+        {% endif %}
+    group by a
+
+# The first block here is directly after an indent, and the second one lines up
+# with neither the clause nor the block before it. Both should still be moved.
+# NOTE: These use `set` because it never renders, so no other variant of the
+# file can report them instead.
+test_fail_unrendered_blocks_wrong_indent:
+  fail_str: |
+    {% set yes = true %}
+    select a
+    from t
+    where
+    {% set v %}
+            foo
+        {% endset %}
+        a > 1
+    {% if yes %}
+        group by a
+    {% endif %}
+        {% set w %}
+        foo
+    {% endset %}
+  fix_str: |
+    {% set yes = true %}
+    select a
+    from t
+    where
+        {% set v %}
+            foo
+        {% endset %}
+        a > 1
+    {% if yes %}
+        group by a
+    {% endif %}
+    {% set w %}
+        foo
+    {% endset %}
+
+# Code on the same line as the closing tag isn't part of the WHERE clause.
+test_fail_code_after_unrendered_block:
+  fail_str: |
+    {% set yes = true %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %}
+            and b > 1
+        {% endif %}
+        {% set v %}
+            foo
+        {% endset %} group by a
+
+# This block belongs outside of the WHERE clause, so it shouldn't line up with
+# the block before it. If there's anything else on the line with the opening
+# tag, then the variant which renders the block can't fix that by itself.
+test_fail_unrendered_block_with_comment_on_opening_line:
+  fail_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %}
+            and b > 1
+        {% endif %}
+        {% if no %} -- Comment.
+            group by a
+        {% endif %}
+  fix_str: |
+    {% set yes = true %}
+    {% set no = false %}
+    select a
+    from t
+    where
+        a > 1
+        {% if yes %}
+            and b > 1
+        {% endif %}
+    {% if no %} -- Comment.
+        group by a
+    {% endif %}
+
+# These blocks don't follow another block (the tag before the second one isn't a
+# closing tag), so they shouldn't line up with the previous line.
+test_fail_unrendered_block_not_after_block:
+  fail_str: |
+    select a
+    from t
+    where
+        a > 1;
+        {% set v %}
+        foo
+    {% endset %}
+    select b
+    from t
+    where
+        b > 1
+            {% set w = [
+                1
+            ] %}
+            {% set x %}
+        foo
+    {% endset %}
+  fix_str: |
+    select a
+    from t
+    where
+        a > 1;
+    {% set v %}
+        foo
+    {% endset %}
+    select b
+    from t
+    where
+        b > 1
+            {% set w = [
+                1
+            ] %}
+    {% set x %}
+        foo
+    {% endset %}
+
 test_pass_sparksql_pipe_aggregate_multiline:
   pass_str: |
     FROM my_table

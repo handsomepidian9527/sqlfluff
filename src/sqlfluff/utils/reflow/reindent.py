@@ -165,6 +165,15 @@ class _IndentLine:
             and first.block_uuid == last.block_uuid
         )
 
+    def is_multiline_unrendered_block(self, elements: ReflowSequenceType) -> bool:
+        """Is this an unrendered block, with a newline after its opening tag?"""
+        if not self.is_unrendered_block(elements):
+            return False
+        pos_marker = next(iter(self.iter_block_segments(elements))).pos_marker
+        assert pos_marker
+        source_str = pos_marker.templated_file.source_str
+        return source_str[pos_marker.source_slice.stop] == "\n"
+
     def desired_indent_units(self, forced_indents: list[int]) -> int:
         """Calculate the desired indent units.
 
@@ -1411,6 +1420,18 @@ def _deduce_line_current_indent(
         )
 
 
+def _follows_closing_tag(elements: ReflowSequenceType, idx: int) -> bool:
+    """Is a closing template tag the last thing before idx, other than comments?"""
+    for element in reversed(elements[:idx]):
+        if isinstance(element, ReflowBlock):
+            last = element.segments[-1]
+            if last.is_type("placeholder"):
+                return cast(TemplateSegment, last).block_type == "block_end"
+            elif not last.is_type("comment"):
+                break
+    return False
+
+
 def _lint_line_starting_indent(
     elements: ReflowSequenceType,
     indent_line: _IndentLine,
@@ -1469,6 +1490,22 @@ def _lint_line_starting_indent(
             if current_indent == inner_indent:
                 reflow_logger.debug("    Unrendered block keeps inner indent. OK.")
                 return []
+
+        # Edge case: Unrendered blocks after other blocks. The dedents may already
+        # have been taken before the closing tag of the last block rather than
+        # here, so also allow this block to line up with the previous line.
+        # NOTE: Only if there's a newline after the opening tag. Otherwise the
+        # indent can't be fixed reliably in variants which do render the block,
+        # so don't accept one here which they might not.
+        if (
+            first_point.indent_impulse == 0
+            and indent_line.is_multiline_unrendered_block(elements)
+            and _follows_closing_tag(elements, first_point.idx)
+            and current_indent
+            == _deduce_line_current_indent(elements, first_point.last_line_break_idx)
+        ):
+            reflow_logger.debug("    Unrendered block matches previous line. OK.")
+            return []
 
         # Edge case: Multiline comments. If the previous line was a multiline
         # comment and this line starts with a multiline comment, then we should
